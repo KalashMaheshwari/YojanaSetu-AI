@@ -195,8 +195,13 @@ export function parseStructuredAnswer(
       }
     }
 
-    if (!matchedHeading && activeSection) {
-      buckets[activeSection].push(cleanBulletLine(line));
+    if (!matchedHeading) {
+      if (activeSection) {
+        buckets[activeSection].push(cleanBulletLine(line));
+      } else {
+        // Preserve leading prose before the first matched heading instead of dropping it
+        buckets.overview.push(cleanBulletLine(line));
+      }
     }
   }
 

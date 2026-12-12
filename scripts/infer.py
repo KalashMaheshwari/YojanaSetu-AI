@@ -273,6 +273,22 @@ class MarathiSchemeAssistant:
         elig = (scheme.get("eligibility_text") or "").strip()
         if "manually verified seed scheme" in elig.lower():
             elig = ""
+        if not elig and isinstance(scheme.get("eligibility"), dict):
+            ed = scheme["eligibility"]
+            eparts = []
+            if ed.get("gender"):
+                eparts.append(f"Gender: {ed['gender']}")
+            if ed.get("min_age") is not None or ed.get("max_age") is not None:
+                lo = ed.get("min_age") if ed.get("min_age") is not None else "0"
+                hi = ed.get("max_age") if ed.get("max_age") is not None else "any"
+                eparts.append(f"Age: {lo} to {hi} years")
+            if ed.get("occupation"):
+                eparts.append("Occupation: " + ", ".join(ed["occupation"]))
+            if ed.get("social_category"):
+                eparts.append("Category: " + ", ".join(ed["social_category"]))
+            if ed.get("other_conditions"):
+                eparts.append("; ".join(ed["other_conditions"]))
+            elig = " | ".join(eparts)
         benefits = (scheme.get("benefits") or "").strip()
         docs = [d.replace("_", " ").strip() for d in (scheme.get("documents_required") or []) if d and d.strip()][:8]
         steps = [st.strip() for st in (scheme.get("how_to_apply") or []) if st and st.strip()][:6]
@@ -496,7 +512,7 @@ class MarathiSchemeAssistant:
             }
 
         # 4. Specific single-scheme query
-        ctx = format_scheme_context(top_scheme)
+        ctx = re.sub(r"Manually verified seed scheme\.?", "", format_scheme_context(top_scheme), flags=re.IGNORECASE)
         en_question = self._translate_to_en(question) if has_devanagari else question
         is_overview_q = any(
             kw in q_lower or kw in en_question.lower()
@@ -551,7 +567,10 @@ class MarathiSchemeAssistant:
                 url = top_scheme.get("official_url") or "Not available"
                 as_of = top_scheme.get("last_verified") or "Not available"
                 lbl = SECTION_LABELS[lang]
-                reply = f"{clean_refusal}\n\n{lbl['whereToApply']}: {url}\n{lbl['lastUpdated']}: {as_of}"
+                reply = f"{lbl['schemeName']}: {top_scheme['name']}\n\n{lbl['overview']}:\n{clean_refusal}\n\n{lbl['whereToApply']}: {url}\n{lbl['lastUpdated']}: {as_of}"
+            elif is_overview_q:
+                # Overview / "what is" questions directly get full explanatory structured cards
+                reply = self._build_structured_scheme_reply(top_scheme, lang)
             else:
                 msgs = [
                     {
@@ -584,9 +603,10 @@ class MarathiSchemeAssistant:
                     "do not have", "don't have", "does not have", "doesn't have",
                     "no details", "i am sorry", "i'm sorry", "unfortunately",
                 )
-                if en_reply.lower().startswith("not_in_context:") or any(
+                is_short_refusal = len(en_reply.split()) < 45 and any(
                     m in en_reply.lower() for m in en_refusal_markers
-                ):
+                )
+                if en_reply.lower().startswith("not_in_context:") or is_short_refusal:
                     clean_refusal = re.sub(r"^NOT_IN_CONTEXT:\s*", "", en_reply, flags=re.IGNORECASE).strip()
                     if not clean_refusal or clean_refusal.lower().rstrip(".") in ("brief reason", "reason"):
                         clean_refusal = f"That specific information is not available in our verified record for {top_scheme['name']}."
@@ -595,9 +615,8 @@ class MarathiSchemeAssistant:
                     url = top_scheme.get("official_url") or "Not available"
                     as_of = top_scheme.get("last_verified") or "Not available"
                     lbl = SECTION_LABELS[lang]
-                    reply = f"{clean_refusal}\n\n{lbl['whereToApply']}: {url}\n{lbl['lastUpdated']}: {as_of}"
-                elif is_overview_q or len(en_reply.split()) < 40:
-                    # Provide full explanatory structured cards (Overview, Eligibility, Benefits, Documents, Apply)
+                    reply = f"{lbl['schemeName']}: {top_scheme['name']}\n\n{lbl['overview']}:\n{clean_refusal}\n\n{lbl['whereToApply']}: {url}\n{lbl['lastUpdated']}: {as_of}"
+                elif len(en_reply.split()) < 40:
                     reply = self._build_structured_scheme_reply(top_scheme, lang)
                 else:
                     if lang == "hi":
