@@ -65,8 +65,22 @@ def gradio_ask(question: str, language: str) -> tuple[str, dict[str, Any]]:
             "error": {"code": "EMPTY_QUERY", "message": "Please enter a question."},
         }
 
-    assistant = _get_assistant()
-    res = assistant.answer(question.strip(), top_k=3, target_language=language or None)
+    try:
+        assistant = _get_assistant()
+        res = assistant.answer(question.strip(), top_k=3, target_language=language or None)
+    except Exception as exc:
+        import traceback
+        tb = traceback.format_exc()
+        print("gradio_ask error:\n", tb, flush=True)
+        msg = f"Backend error: {type(exc).__name__}: {exc}"
+        return msg, {
+            "success": False,
+            "answer": None,
+            "language": language or "en",
+            "sources": [],
+            "is_mock": False,
+            "error": {"code": "INFERENCE_ERROR", "message": msg, "details": tb[-800:]},
+        }
 
     sources: list[dict[str, Any]] = []
     for meta in res.get("top_schemes_meta", []):
@@ -133,4 +147,4 @@ with gr.Blocks(title="YojanaSetu AI — Backend & Test Console") as demo:
 
 
 if __name__ == "__main__":
-    demo.launch(ssr_mode=False)
+    demo.launch(ssr_mode=False, show_error=True)
