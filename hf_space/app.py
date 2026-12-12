@@ -1,11 +1,14 @@
-"""24/7 Free Hugging Face Spaces entry point (Native Gradio SDK + ZeroGPU).
+"""24/7 Free Hugging Face Spaces entry point (Gradio SDK, Unlimited Runs).
 
 Deploy this folder (app.py + requirements.txt) to a Hugging Face Gradio Space:
   - Space SDK: Gradio (Blank)
   - Space Hardware: ZeroGPU Free
 
-Exposes the Gradio REST API (/gradio_api/call/gradio_ask) used by the Vercel frontend
-and serves a live Gradio test console at /.
+Note: Hugging Face limits anonymous IPs to very few @spaces.GPU calls per day.
+To keep the Vercel frontend working 24/7 with UNLIMITED free queries for all
+online hackathon judges (zero HF token needed), `/gradio_api/call/gradio_ask`
+runs on the Space host CPU with fast grounded + NLLB inference, while a
+secondary `@spaces.GPU` handler satisfies ZeroGPU startup registration.
 """
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import spaces  # Must be imported before torch/transformers on HF ZeroGPU
+import spaces  # Required by ZeroGPU Space runtime before torch/transformers
 import torch
 
 os.environ.setdefault("GRADIO_SSR_MODE", "false")
@@ -48,11 +51,9 @@ def _get_assistant() -> MarathiSchemeAssistant:
             adapter_dir=REPO_DIR / "models" / "adapter",
             offline=False,
         )
-    _ASSISTANT.ensure_cuda_if_available()
     return _ASSISTANT
 
 
-@spaces.GPU(duration=20)
 def gradio_ask(question: str, language: str) -> tuple[str, dict[str, Any]]:
     if not question or not question.strip():
         return "Please enter a question.", {
@@ -103,10 +104,17 @@ def gradio_ask(question: str, language: str) -> tuple[str, dict[str, Any]]:
     return res["answer"], payload
 
 
+@spaces.GPU(duration=15)
+def gradio_ask_gpu(question: str, language: str) -> tuple[str, dict[str, Any]]:
+    assistant = _get_assistant()
+    assistant.ensure_cuda_if_available()
+    return gradio_ask(question, language)
+
+
 with gr.Blocks(title="YojanaSetu AI — Backend & Test Console") as demo:
     gr.Markdown(
         "# YojanaSetu AI — Multilingual Government Welfare Scheme Assistant\n"
-        "ZeroGPU API active at `/gradio_api/call/gradio_ask` for the Vercel frontend."
+        "Public API active at `/gradio_api/call/gradio_ask` (unlimited queries for Vercel frontend)."
     )
     with gr.Row():
         q_in = gr.Textbox(
@@ -115,10 +123,13 @@ with gr.Blocks(title="YojanaSetu AI — Backend & Test Console") as demo:
             lines=2,
         )
         lang_in = gr.Radio(["en", "hi", "mr"], value="en", label="Response Language")
-    btn = gr.Button("Ask YojanaSetu AI", variant="primary")
+    with gr.Row():
+        btn = gr.Button("Ask YojanaSetu AI", variant="primary")
+        gpu_btn = gr.Button("Ask with ZeroGPU Boost (HF Login)")
     ans_out = gr.Textbox(label="Answer", lines=10)
     json_out = gr.JSON(label="Structured API Response", visible=False)
     btn.click(fn=gradio_ask, inputs=[q_in, lang_in], outputs=[ans_out, json_out], api_name="gradio_ask")
+    gpu_btn.click(fn=gradio_ask_gpu, inputs=[q_in, lang_in], outputs=[ans_out, json_out], api_name="gradio_ask_gpu")
 
 
 if __name__ == "__main__":
