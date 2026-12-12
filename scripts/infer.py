@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -111,14 +112,16 @@ SECTION_LABELS = {
 
 
 class MarathiSchemeAssistant:
-    def __init__(self, adapter_dir: Path = ADAPTER_DIR, offline: bool = True) -> None:
+    def __init__(self, adapter_dir: Path = ADAPTER_DIR, offline: bool = True, force_cpu: bool = False) -> None:
         self.offline = offline
         # Run small 118M embedding retriever on CPU so the LLM + NLLB keep GPU VRAM
         self.retriever = SchemeRetriever(device="cpu", offline=offline)
         self.retriever._ensure_index()
         meta = json.loads((adapter_dir / "adapter_run_meta.json").read_text(encoding="utf-8"))
         base_model_id = meta["base_model"]
-        has_cuda = torch.cuda.is_available()
+        use_cpu = force_cpu or os.getenv("FORCE_CPU", "0") == "1"
+        self._force_cpu = use_cpu
+        has_cuda = False if use_cpu else torch.cuda.is_available()
         has_bnb = importlib.util.find_spec("bitsandbytes") is not None
 
         self.tokenizer = AutoTokenizer.from_pretrained(str(adapter_dir), local_files_only=offline)
@@ -153,6 +156,7 @@ class MarathiSchemeAssistant:
         """Move CPU-preloaded models onto CUDA when entering a ZeroGPU worker."""
         if not torch.cuda.is_available():
             return
+        self._force_cpu = False
         if self.model.device.type != "cuda":
             self.model = self.model.to(device="cuda", dtype=torch.float16)
         self._nllb_device = "cuda"
@@ -160,8 +164,10 @@ class MarathiSchemeAssistant:
             self._nllb_model = self._nllb_model.to(device="cuda", dtype=torch.float16)
 
     def _ensure_nllb(self) -> None:
-        if torch.cuda.is_available():
+        if not self._force_cpu and torch.cuda.is_available():
             self._nllb_device = "cuda"
+        else:
+            self._nllb_device = "cpu"
         if self._nllb_model is not None:
             return
         self._nllb_tokenizer = AutoTokenizer.from_pretrained(
@@ -341,7 +347,7 @@ class MarathiSchemeAssistant:
     def _answer_broad_query(self, question: str, hits: list[tuple[dict[str, Any], float]], lang: str) -> str:
         """Synthesize ALL top matching schemes, using LLM on GPU or fast grounded synthesis on CPU."""
         selected = hits[:4]
-        if torch.cuda.is_available():
+        if self.model.device.type == "cuda":
             ctx_blocks = []
             for idx, (s, _) in enumerate(selected, 1):
                 lvl = s.get("level") or "central"
@@ -587,7 +593,7 @@ class MarathiSchemeAssistant:
                 en_reply = self._generate_llm(
                     msgs,
                     use_adapter=False,
-                    max_new_tokens=240 if torch.cuda.is_available() else 140,
+                    max_new_tokens=240 if self.model.device.type == "cuda" else 140,
                     max_length=1400,
                 )
 

@@ -50,6 +50,7 @@ def _get_assistant() -> MarathiSchemeAssistant:
         _ASSISTANT = MarathiSchemeAssistant(
             adapter_dir=REPO_DIR / "models" / "adapter",
             offline=False,
+            force_cpu=True,
         )
     return _ASSISTANT
 
