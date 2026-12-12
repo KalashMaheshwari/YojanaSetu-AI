@@ -8,8 +8,11 @@ import {
   QueryResponse,
 } from "../types/api";
 
+const DEFAULT_BASE_URL = import.meta.env.PROD
+  ? "https://klshh-yojanasetuai.hf.space"
+  : "http://localhost:8000";
 const RAW_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:8000";
+  import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_BASE_URL;
 const RAW_V1_PREFIX =
   import.meta.env.VITE_API_V1_PREFIX?.trim() || "/api/v1";
 
